@@ -27,7 +27,14 @@ import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.MobileAds
+import com.google.android.ump.ConsentRequestParameters
+import com.google.android.ump.UserMessagingPlatform
 import it.auguri.buoncompleanno.audio.AudioFx
+import java.util.concurrent.atomic.AtomicBoolean
 import it.auguri.buoncompleanno.audio.BlowDetector
 
 class MainActivity : Activity(), CakeView.Host, BlowDetector.Listener {
@@ -49,6 +56,12 @@ class MainActivity : Activity(), CakeView.Host, BlowDetector.Listener {
     private lateinit var topBar: LinearLayout
     private lateinit var barModeCandles: TextView
     private lateinit var barModeNumber: TextView
+
+    private lateinit var adContainer: FrameLayout
+    private lateinit var adSize: AdSize
+    private var adView: AdView? = null
+    private val adsStarted = AtomicBoolean(false)
+    private var bannerH = 0
 
     private var mode = CakeView.Mode.CANDLES
     private var sensitivity = 1
@@ -78,17 +91,61 @@ class MainActivity : Activity(), CakeView.Host, BlowDetector.Listener {
         root.addView(setupScreen, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         cakeScreen.visibility = View.GONE
 
+        // banner pubblicitario in basso: lo spazio è riservato subito, così la scena non salta quando arriva l'annuncio
+        val widthDp = (resources.displayMetrics.widthPixels / dp).toInt()
+        adSize = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this, widthDp)
+        bannerH = adSize.getHeightInPixels(this)
+        adContainer = FrameLayout(this).apply { setBackgroundColor(0xFF1E1233.toInt()) }
+        root.addView(adContainer, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        adContainer.minimumHeight = bannerH
+
         root.setOnApplyWindowInsetsListener { _, insets ->
             @Suppress("DEPRECATION")
             val top = insets.systemWindowInsetTop
             @Suppress("DEPRECATION")
             val bottom = insets.systemWindowInsetBottom
             topBar.setPadding((16 * dp).toInt(), top + (10 * dp).toInt(), (16 * dp).toInt(), 0)
-            cakeView.setInsets(top.toFloat(), bottom.toFloat())
-            setupContent.setPadding((24 * dp).toInt(), top + (16 * dp).toInt(), (24 * dp).toInt(), bottom + (24 * dp).toInt())
+            adContainer.setPadding(0, 0, 0, bottom)
+            adContainer.minimumHeight = bannerH + bottom
+            cakeView.setInsets(top.toFloat(), (bottom + bannerH).toFloat())
+            setupContent.setPadding((24 * dp).toInt(), top + (16 * dp).toInt(), (24 * dp).toInt(), bottom + bannerH + (24 * dp).toInt())
             insets
         }
         setContentView(root)
+        setupAds()
+    }
+
+    // ------------------------------------------------------------------ pubblicità
+
+    private fun usingTestAds() = getString(R.string.admob_banner_id).startsWith("ca-app-pub-3940256099942544/")
+
+    /** Chiede il consenso GDPR (UMP) quando serve, poi avvia AdMob. */
+    private fun setupAds() {
+        val consent = UserMessagingPlatform.getConsentInformation(this)
+        consent.requestConsentInfoUpdate(
+            this, ConsentRequestParameters.Builder().build(),
+            {
+                UserMessagingPlatform.loadAndShowConsentFormIfRequired(this) {
+                    if (consent.canRequestAds() || usingTestAds()) startAds()
+                }
+            },
+            { if (consent.canRequestAds() || usingTestAds()) startAds() }
+        )
+        if (consent.canRequestAds()) startAds()
+    }
+
+    private fun startAds() {
+        if (!adsStarted.compareAndSet(false, true)) return
+        Thread { MobileAds.initialize(this) {} }.start()
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val av = AdView(this)
+            av.adUnitId = getString(R.string.admob_banner_id)
+            av.setAdSize(adSize)
+            adContainer.addView(av, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
+            av.loadAd(AdRequest.Builder().build())
+            adView = av
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -339,10 +396,12 @@ class MainActivity : Activity(), CakeView.Host, BlowDetector.Listener {
         super.onPause()
         detector.stop()
         audio.pauseAll()
+        adView?.pause()
     }
 
     override fun onResume() {
         super.onResume()
+        adView?.resume()
         audio.resumeAll()
         if (cakeScreen.visibility == View.VISIBLE && cakeView.state == CakeView.State.CELEBRATING) startListening()
     }
@@ -350,6 +409,7 @@ class MainActivity : Activity(), CakeView.Host, BlowDetector.Listener {
     override fun onDestroy() {
         detector.stop()
         audio.release()
+        adView?.destroy()
         super.onDestroy()
     }
 

@@ -79,11 +79,29 @@ class RenderTest {
             if (v.state != CakeView.State.IDLE) { lit = true; return@repeat }
         }
         check(lit) { "il fiammifero non si è acceso" }
-        ev(v, MotionEvent.ACTION_UP, 0f, 0f)
         pump(v, 0.15); shot(v, "${tag}_3_ignite")
-        pump(v, 1.2); shot(v, "${tag}_4_lighting")
+        // il dito porta la fiamma su ogni stoppino
+        val cf = CakeView::class.java.getDeclaredField("candles"); cf.isAccessible = true
+        val list = cf.get(v) as List<*>
+        fun wick(o: Any, n: String): Float { val f = o.javaClass.getDeclaredField(n); f.isAccessible = true; return f.getFloat(o) }
+        fun litOf(o: Any): Boolean { val f = o.javaClass.getDeclaredField("lit"); f.isAccessible = true; return f.getBoolean(o) }
+        val dpx = v.resources.displayMetrics.density
+        fun moveFlameTo(x: Float, y: Float) {
+            val ang = field(v, "mAng").toDouble(); val grab = field(v, "grabT")
+            val fx = x + Math.cos(ang).toFloat() * len * grab
+            val fy = y + 12 * dpx + Math.sin(ang).toFloat() * len * grab
+            repeat(3) { ev(v, MotionEvent.ACTION_MOVE, fx, fy); pump(v, 0.03) }
+        }
+        val sorted = list.filterNotNull().sortedBy { wick(it, "wickX") }
+        sorted.forEachIndexed { i, c ->
+            moveFlameTo(wick(c, "wickX"), wick(c, "wickY"))
+            if (i == sorted.size / 2) shot(v, "${tag}_4_lighting")
+            if (i < sorted.size - 1) check(v.state == CakeView.State.LIGHTING) { "la festa è partita prima dell'ultima candelina" }
+        }
+        check(list.all { litOf(it!!) }) { "non tutte accese" }
+        ev(v, MotionEvent.ACTION_UP, 0f, 0f)
         var waited = 0
-        while (v.state != CakeView.State.CELEBRATING && waited < 200) { pump(v, 0.05); waited++ }
+        while (v.state != CakeView.State.CELEBRATING && waited < 40) { pump(v, 0.05); waited++ }
         check(v.state == CakeView.State.CELEBRATING)
         v.setMicLevel(0.0f)
         pump(v, 1.0); shot(v, "${tag}_5_celebrating")
@@ -95,6 +113,28 @@ class RenderTest {
 
     @Test fun candles18() = fullRun(18, "Giulia", CakeView.Mode.CANDLES, "c18")
     @Test fun number25() = fullRun(25, "Marco", CakeView.Mode.NUMBER, "n25")
+    @Test fun dropAndRespawn() {
+        val v = make(5, "", CakeView.Mode.CANDLES)
+        pump(v, 0.2)
+        val mx = field(v, "mx"); val my = field(v, "my"); val len = field(v, "mLen")
+        ev(v, MotionEvent.ACTION_DOWN, mx + len * 0.6f, my)
+        val s = rect(v, "strikerRect")
+        repeat(40) { i ->
+            if (v.state != CakeView.State.IDLE) return@repeat
+            val hx = if (i % 2 == 0) s.left + 20 else s.right - 20
+            val ang = field(v, "mAng"); val grab = field(v, "grabT")
+            Thread.sleep(40)
+            ev(v, MotionEvent.ACTION_MOVE, hx + Math.cos(ang.toDouble()).toFloat() * len * grab, s.centerY() + Math.sin(ang.toDouble()).toFloat() * len * grab)
+        }
+        check(v.state == CakeView.State.LIGHTING)
+        ev(v, MotionEvent.ACTION_UP, 0f, 0f)   // lascia il fiammifero acceso
+        pump(v, 0.5); shot(v, "drop_1")
+        pump(v, 1.2); shot(v, "drop_2_new_match")
+        check(v.state == CakeView.State.LIGHTING)
+        val m = CakeView::class.java.getDeclaredField("burning"); m.isAccessible = true
+        check(!(m.get(v) as Boolean)) { "nuovo fiammifero non pronto" }
+    }
+
     @Test fun candles90() { val v = make(90, "", CakeView.Mode.CANDLES); pump(v, 0.2); shot(v, "c90_idle") }
     @Test fun number7() { val v = make(7, "Sofia", CakeView.Mode.NUMBER); pump(v, 0.2); shot(v, "n7_idle") }
     @Test fun number104() { val v = make(104, "Nonna Maria Antonietta", CakeView.Mode.NUMBER); pump(v, 0.2); shot(v, "n104_idle") }

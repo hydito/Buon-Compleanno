@@ -92,7 +92,6 @@ class CakeView(context: Context) : View(context) {
         var flameH = 0f
         var lit = false
         var litAt = -100.0
-        var planLit = 0.0
         var extinguishAt = -1.0
         var outAt = -100.0
         var path: Path? = null
@@ -101,7 +100,6 @@ class CakeView(context: Context) : View(context) {
     }
 
     private val candles = ArrayList<Candle>()
-    private var lightOrder: List<Candle> = emptyList()
 
     private val candleColors = intArrayOf(
         0xFF42A5F5.toInt(), 0xFFEC407A.toInt(), 0xFF66BB6A.toInt(), 0xFFFFCA28.toInt(),
@@ -140,9 +138,9 @@ class CakeView(context: Context) : View(context) {
     private val keysT = ArrayList<Double>()
     private val keysX = ArrayList<Float>()
     private val keysY = ArrayList<Float>()
-    private var celebrateAt = 0.0
+    private var celebrateAt = -1.0
+    private var respawnAt = -1.0
     private var fadeStart = 0.0
-    private var lightStart = 0.0
 
     // ------------------------------------------------------------------ effetti
 
@@ -222,6 +220,8 @@ class CakeView(context: Context) : View(context) {
         mx = restX; my = restY; mAng = restAng
         micLevel = 0f; blowLevel = 0f; pressStart = -1.0; pressLevel = 0f
         confettiAt = -1.0
+        celebrateAt = -1.0
+        respawnAt = -1.0
         if (notify) host?.onReset()
         invalidate()
     }
@@ -293,19 +293,16 @@ class CakeView(context: Context) : View(context) {
             Shader.TileMode.CLAMP
         )
 
+        // se il layout cambia (es. barre di sistema) non perdiamo lo stato delle fiamme
+        val old = candles.map { Triple(it.lit, it.litAt, it.extinguishAt to it.outAt) }
         layoutCandles()
-        buildStatic(w.toInt(), h.toInt())
-
-        // se il layout cambia durante la festa, non perdiamo lo stato delle fiamme
-        if (state == State.CELEBRATING || state == State.LIGHTING) {
-            val t = now()
-            for (c in candles) { c.lit = true; c.litAt = t - 1 }
-            if (state == State.LIGHTING) {
-                state = State.CELEBRATING
-                mMode = MatchMode.GONE
-                host?.onAllCandlesLit()
+        if (old.size == candles.size) {
+            candles.forEachIndexed { i, c ->
+                c.lit = old[i].first; c.litAt = old[i].second
+                c.extinguishAt = old[i].third.first; c.outAt = old[i].third.second
             }
         }
+        buildStatic(w.toInt(), h.toInt())
         invalidate()
     }
 
@@ -314,12 +311,6 @@ class CakeView(context: Context) : View(context) {
         val r = Random(age * 31 + 7)
         if (mode == Mode.CANDLES) layoutSticks(r) else layoutDigits(r)
         candles.sortBy { it.baseY }
-        lightOrder = if (mode == Mode.CANDLES) {
-            candles.groupBy { it.row }.toSortedMap().entries.flatMap { (row, list) ->
-                val s = list.sortedBy { it.x }
-                if (row % 2 == 0) s else s.reversed()
-            }
-        } else candles.sortedBy { it.x }
     }
 
     private fun layoutSticks(r: Random) {
@@ -908,7 +899,12 @@ class CakeView(context: Context) : View(context) {
         val pulse = (0.65f + 0.35f * sin(t * 3.2).toFloat())
         val text: String? = when (state) {
             State.IDLE -> if (mMode == MatchMode.DRAG) "Strofinalo sulla striscia marrone! ↔" else "Prendi il fiammifero e strofinalo sulla scatola 🔥"
-            State.LIGHTING -> null
+            State.LIGHTING -> when {
+                celebrateAt > 0 -> null
+                burning && mMode == MatchMode.DRAG -> "Avvicina la fiamma agli stoppini  ${candles.count { it.lit }}/${candles.size}"
+                burning -> null
+                else -> "Il fiammifero si è spento: prendine un altro 🔥  ${candles.count { it.lit }}/${candles.size}"
+            }
             State.CELEBRATING -> if (micAvailable) "Esprimi un desiderio… e soffia! 🌬️" else "Tieni premuto sulla torta per soffiare 🌬️"
             State.BLOWN -> if (t - blowTime > 2.0) "Tocca per riaccendere 🔁" else null
         }
@@ -1003,17 +999,23 @@ class CakeView(context: Context) : View(context) {
         }
         prevMx = mx; prevMy = my
 
-        // accensione delle candeline
+        // accensione delle candeline (manuale)
         if (state == State.LIGHTING) {
-            for (c in candles) {
-                if (!c.lit && t >= c.planLit) {
-                    c.lit = true; c.litAt = t
-                    repeat(5) { spawnSpark(c.wickX, c.wickY, 0.7f) }
-                }
-            }
-            if (t >= celebrateAt) {
+            lightTouchedCandles(t)
+            if (celebrateAt > 0 && t >= celebrateAt) {
                 state = State.CELEBRATING
                 host?.onAllCandlesLit()
+            }
+            // fiammifero lasciato prima di finire: se ne prende un altro dalla scatola
+            if (mMode == MatchMode.GONE && celebrateAt < 0) {
+                if (respawnAt < 0) respawnAt = t + 0.6
+                if (t >= respawnAt) {
+                    respawnAt = -1.0
+                    burning = false
+                    mAlpha = 1f
+                    mx = restX; my = restY; mAng = restAng
+                    mMode = MatchMode.REST
+                }
             }
         }
 
@@ -1090,45 +1092,39 @@ class CakeView(context: Context) : View(context) {
         repeat(26) { spawnSpark(mx, my, 1f) }
         host?.onMatchStruck()
         state = State.LIGHTING
-        mMode = MatchMode.FLIGHT
-        lightStart = t
+        // il fiammifero resta in mano: è chi lo tiene ad accendere le candeline
+    }
 
-        keysT.clear(); keysX.clear(); keysY.clear()
-        fun key(tt: Double, x: Float, y: Float) { keysT.add(tt); keysX.add(x); keysY.add(y) }
-        key(t, mx, my)
-        var tt = t + 0.5
-        var px = mx + 10 * dp
-        var py = my - 50 * dp
-        key(tt, px, py)
+    /** Punto da cui la fiamma del fiammifero accende gli stoppini. */
+    private fun flameTipX() = mx
+    private fun flameTipY() = my - 12 * dp
 
-        val n = lightOrder.size
-        val dwell = (2.4 / n).coerceIn(0.035, 0.16)
-        val stickW = mLen * 0.05f
-        val targets = lightOrder.map { (it.wickX - stickW * 1.3f) to (it.wickY + 3 * dp) }
-        var dist = 0f
-        var qx = px; var qy = py
-        for ((x, y) in targets) { dist += hypot(x - qx, y - qy); qx = x; qy = y }
-        var speed = 800 * dp
-        val maxTravel = 4.5f
-        if (dist / speed > maxTravel) speed = dist / maxTravel
-
-        var first = true
-        lightOrder.forEachIndexed { i, c ->
-            val (x, y) = targets[i]
-            val d = hypot(x - px, y - py)
-            tt += if (first) max(0.55, (d / speed).toDouble()) else max(0.06, (d / speed).toDouble())
-            first = false
-            key(tt, x, y)
-            c.planLit = tt + dwell * 0.3
-            tt += dwell
-            key(tt, x, y)
-            px = x; py = y
+    private fun lightTouchedCandles(t: Double) {
+        if (!burning || mMode != MatchMode.DRAG) return
+        val fx = flameTipX(); val fy = flameTipY()
+        val r = 22 * dp
+        var lit = 0
+        for (c in candles) {
+            if (!c.lit && hypot(c.wickX - fx, c.wickY - fy) < r) {
+                c.lit = true; c.litAt = t
+                repeat(6) { spawnSpark(c.wickX, c.wickY, 0.7f) }
+            }
+            if (c.lit) lit++
         }
-        val lastLit = tt
-        tt += 0.5
-        key(tt, width * 0.84f, max(contentTop, cakeTopY - cakeRy * 3))
-        fadeStart = tt - 0.1
-        celebrateAt = lastLit + 0.35
+        if (lit == candles.size && celebrateAt < 0) {
+            // ultima candelina accesa: la musica parte subito, il fiammifero viene scosso e sparisce
+            celebrateAt = t + 0.15
+            flyAway(t, width * 0.84f, max(contentTop, cakeTopY - cakeRy * 3), 0.55, t + 0.2)
+        }
+    }
+
+    /** Il fiammifero lascia la mano e si allontana spegnendosi. */
+    private fun flyAway(t: Double, tx: Float, ty: Float, dur: Double, fade: Double) {
+        keysT.clear(); keysX.clear(); keysY.clear()
+        keysT.add(t); keysX.add(mx); keysY.add(my)
+        keysT.add(t + dur); keysX.add(tx); keysY.add(ty)
+        fadeStart = fade
+        mMode = MatchMode.FLIGHT
     }
 
     private fun sampleKeys(t: Double) {
@@ -1153,8 +1149,8 @@ class CakeView(context: Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 when (state) {
-                    State.IDLE -> {
-                        if (mMode == MatchMode.REST || mMode == MatchMode.RETURN) {
+                    State.IDLE, State.LIGHTING -> {
+                        if (!burning && (mMode == MatchMode.REST || mMode == MatchMode.RETURN)) {
                             if (nearMatch(e.x, e.y)) {
                                 val dx = cos(mAng); val dy = sin(mAng)
                                 grabT = (((e.x - mx) * dx + (e.y - my) * dy) / mLen).coerceIn(0.3f, 0.9f)
@@ -1182,8 +1178,17 @@ class CakeView(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 pressStart = -1.0
                 if (mMode == MatchMode.DRAG) {
-                    mMode = MatchMode.RETURN
-                    retFromX = mx; retFromY = my; retFromA = mAng; retStart = t
+                    if (burning) {
+                        // fiammifero lasciato acceso: cade e si spegne con un filo di fumo
+                        repeat(8) {
+                            particles.add(P(mx, my - 8 * dp, (rnd.nextFloat() - 0.5f) * 10 * dp, -(25 + rnd.nextFloat() * 20) * dp,
+                                1.6f, 1.6f, (2 + rnd.nextFloat() * 2) * dp, 0xFFB0BEC5.toInt(), 1, rnd.nextFloat() * 6f))
+                        }
+                        flyAway(t, mx, my + 40 * dp, 0.4, t)
+                    } else {
+                        mMode = MatchMode.RETURN
+                        retFromX = mx; retFromY = my; retFromA = mAng; retStart = t
+                    }
                 }
                 if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
             }
@@ -1209,7 +1214,7 @@ class CakeView(context: Context) : View(context) {
         val dtm = (t - lastMoveT).toFloat().coerceAtLeast(0.001f)
         val moved = hypot(nx - mx, ny - my)
         val speed = moved / dtm
-        if (strikeZone.contains(nx, ny)) {
+        if (!burning && strikeZone.contains(nx, ny)) {
             lastInZone = t
             if (speed > 180 * dp) {
                 strikeAccum += abs(nx - mx) + abs(ny - my) * 0.3f
@@ -1220,7 +1225,8 @@ class CakeView(context: Context) : View(context) {
         }
         mx = nx; my = ny
         lastMoveT = t
-        if (strikeAccum > strikerRect.width() * 0.4f) ignite(t)
+        if (burning) lightTouchedCandles(t)
+        else if (strikeAccum > strikerRect.width() * 0.4f) ignite(t)
     }
 
     private fun blend(a: Int, b: Int, f: Float): Int {

@@ -11,8 +11,11 @@ android {
         applicationId = "it.auguri.buoncompleanno"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+
+        manifestPlaceholders["admobAppId"] = providers.gradleProperty("ADMOB_APP_ID").get()
+        resValue("string", "admob_banner_id", providers.gradleProperty("ADMOB_BANNER_ID").get())
     }
 
     buildTypes {
@@ -32,6 +35,8 @@ android {
 }
 
 dependencies {
+    implementation("com.google.android.gms:play-services-ads:25.5.0")
+    implementation("com.google.android.ump:user-messaging-platform:4.0.0")
     testImplementation("junit:junit:4.13.2")
 }
 
