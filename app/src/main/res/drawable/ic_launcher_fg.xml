@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- piatto -->
+    <path android:fillColor="#FFECEFF1" android:pathData="M28,76 a26,6 0 1,0 52,0 a26,6 0 1,0 -52,0 z"/>
+    <!-- corpo torta -->
+    <path android:fillColor="#FFF48FB1" android:pathData="M33,56 L33,74 A21,5 0 0,0 75,74 L75,56 Z"/>
+    <!-- glassa -->
+    <path android:fillColor="#FFFFF8F0" android:pathData="M33,56 A21,5 0 0,1 75,56 L75,61 Q73,66 71,61 Q68,64 65,61 Q61,67 57,61 Q54,63 51,61 Q47,66 43,61 Q40,63 37,61 Q35,65 33,61 Z"/>
+    <!-- candeline -->
+    <path android:fillColor="#FF42A5F5" android:pathData="M41,42 h4 v14 h-4 z"/>
+    <path android:fillColor="#FFFFCA28" android:pathData="M52,40 h4 v16 h-4 z"/>
+    <path android:fillColor="#FF66BB6A" android:pathData="M63,42 h4 v14 h-4 z"/>
+    <!-- fiammelle -->
+    <path android:fillColor="#FFFFA726" android:pathData="M43,32 C45,36 46,38 43,41 C40,38 41,36 43,32 Z"/>
+    <path android:fillColor="#FFFFA726" android:pathData="M54,30 C56,34 57,36 54,39 C51,36 52,34 54,30 Z"/>
+    <path android:fillColor="#FFFFA726" android:pathData="M65,32 C67,36 68,38 65,41 C62,38 63,36 65,32 Z"/>
+    <path android:fillColor="#FFFFF59D" android:pathData="M43,36 C44,38 44,39 43,40 C42,39 42,38 43,36 Z"/>
+    <path android:fillColor="#FFFFF59D" android:pathData="M54,34 C55,36 55,37 54,38 C53,37 53,36 54,34 Z"/>
+    <path android:fillColor="#FFFFF59D" android:pathData="M65,36 C66,38 66,39 65,40 C64,39 64,38 65,36 Z"/>
+</vector>
